@@ -1,0 +1,227 @@
+<html>
+  <head>
+    <title>Memory Drift VR – Mobile Cardboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, minimal-ui">
+    <script src="https://aframe.io/releases/1.0.4/aframe.min.js"></script>
+
+    <script>
+      AFRAME.registerComponent('auto-sky-changer', {
+        schema: {
+          changeInterval: { type: 'number', default: 3000 },
+          fadeDuration:   { type: 'number', default: 800 },
+          pineDistance:   { type: 'number', default: 4.0 },
+          spread:         { type: 'number', default: 1.8 },
+          driftRange:     { type: 'number', default: 0.25 },
+          driftSpeed:     { type: 'number', default: 0.0006 }
+        },
+
+        init: function () {
+          this.skyEl = this.el;
+          this.scene = this.el.sceneEl;
+
+          this.skyAssets = [
+            '#Pic1', '#Pic2', '#Pic3', '#Pic4', '#Pic5', '#Pic6', '#Pic7',
+            '#Pic8', '#Pic9', '#Pic10', '#Pic11', '#Pic12', '#Pic13',
+            '#Pic14', '#Pic15', '#Pic16', '#Pic17', '#Pic18', '#Pic19',
+            '#Pic20', '#Pic21'
+          ];
+
+          this.pineAssets = [
+            '#pinehill1', '#pinehill2', '#pinehill3', '#pinehill4', '#pinehill5',
+            '#pinehill6', '#pinehill7', '#pinehill8', '#pinehill9', '#pinehill10',
+            '#pinehill11', '#pinehill12', '#pinehill13', '#pinehill14', '#pinehill15',
+            '#pinehill16', '#pinehill17', '#pinehill18', '#pinehill19', '#pinehill20',
+            '#pinehill21'
+          ];
+
+          this.currentSkyIndex = 0;
+          this.lastChangeTime = 0;
+          this.sequenceFinished = false;
+          this.spawnedImages = [];
+
+          // One-time rotation to face road
+          this.skyEl.setAttribute('rotation', '0 90 0');
+
+          // Secondary sky for fade
+          this.fadeSky = document.createElement('a-sky');
+          this.fadeSky.setAttribute('color', '#FFF');
+          this.fadeSky.setAttribute('opacity', 0);
+          this.fadeSky.setAttribute('rotation', '0 90 0');
+          this.scene.appendChild(this.fadeSky);
+
+          // Add first pinehill immediately
+          this.addNextPinehill(0);
+        },
+
+        tick: function (time) {
+          if (this.sequenceFinished) {
+            this.updateDrift(time);
+            return;
+          }
+
+          if (this.lastChangeTime === 0) {
+            this.lastChangeTime = time;
+            return;
+          }
+
+          if ((time - this.lastChangeTime) > this.data.changeInterval) {
+            this.currentSkyIndex++;
+
+            if (this.currentSkyIndex < this.skyAssets.length) {
+              const newSky = this.skyAssets[this.currentSkyIndex];
+              this.fadeToNewSky(newSky);
+              this.addNextPinehill(this.currentSkyIndex); // add one new pinehill per scene
+              this.lastChangeTime = time;
+            } else {
+              this.sequenceFinished = true;
+            }
+          }
+
+          this.updateDrift(time);
+        },
+
+        fadeToNewSky: function (newSrc) {
+          const fadeTime = this.data.fadeDuration;
+          this.fadeSky.setAttribute('src', newSrc);
+          this.fadeSky.setAttribute('opacity', 0);
+
+          this.fadeSky.setAttribute('animation__fadein', {
+            property: 'opacity', from: 0, to: 1, dur: fadeTime, easing: 'easeInOutQuad'
+          });
+          this.skyEl.setAttribute('animation__fadeout', {
+            property: 'opacity', from: 1, to: 0, dur: fadeTime, easing: 'easeInOutQuad'
+          });
+
+          setTimeout(() => {
+            this.skyEl.setAttribute('src', newSrc);
+            this.skyEl.setAttribute('opacity', 1);
+            this.fadeSky.setAttribute('opacity', 0);
+            this.skyEl.removeAttribute('animation__fadeout');
+            this.fadeSky.removeAttribute('animation__fadein');
+          }, fadeTime);
+        },
+
+        addNextPinehill: function (index) {
+          const i = Math.min(index, this.pineAssets.length - 1);
+          const src = this.pineAssets[i];
+          const asset = document.querySelector(src);
+          if (!asset || !asset.getAttribute('src')) return;
+
+          const dist = this.data.pineDistance;
+          const spread = this.data.spread;
+
+          const img = document.createElement('a-image');
+          img.setAttribute('src', src);
+          img.setAttribute('scale', '0.8 0.8 0.8');
+          img.setAttribute('look-at', '[camera]');
+          img.setAttribute('shader', 'flat');
+          img.setAttribute('side', 'double');
+          img.setAttribute('transparent', 'true');
+          img.setAttribute('opacity', 0); // fade in
+
+          const x = (Math.random() - 0.5) * spread;
+          const y = (Math.random() - 0.5) * spread * 0.7;
+          const z = -dist + Math.random() * 0.5;
+          img.setAttribute('position', { x, y, z });
+
+          // fade-in animation
+          img.setAttribute('animation__fade', {
+            property: 'opacity',
+            from: 0, to: 1,
+            dur: 1000,
+            easing: 'easeOutQuad'
+          });
+
+          img.userData = {
+            basePos: { x, y, z },
+            phaseX: Math.random() * Math.PI * 2,
+            phaseY: Math.random() * Math.PI * 2,
+            phaseZ: Math.random() * Math.PI * 2
+          };
+
+          this.scene.appendChild(img);
+          this.spawnedImages.push(img);
+        },
+
+        updateDrift: function (time) {
+          const driftRange = this.data.driftRange;
+          const driftSpeed = this.data.driftSpeed;
+
+          this.spawnedImages.forEach(img => {
+            const p = img.userData.basePos;
+            const dx = Math.sin(time * driftSpeed + img.userData.phaseX) * driftRange;
+            const dy = Math.sin(time * driftSpeed * 1.3 + img.userData.phaseY) * driftRange * 0.7;
+            const dz = Math.sin(time * driftSpeed * 0.9 + img.userData.phaseZ) * driftRange * 0.5;
+            img.setAttribute('position', { x: p.x + dx, y: p.y + dy, z: p.z + dz });
+          });
+        }
+      });
+    </script>
+  </head>
+
+  <body>
+    <a-scene vr-mode-ui="enabled: true" embedded>
+      <a-assets>
+        <!-- Skies -->
+        <img src="img/Pic1.jpg" id="Pic1">
+        <img src="img/Pic2.jpg" id="Pic2">
+        <img src="img/Pic3.jpg" id="Pic3">
+        <img src="img/Pic4.jpg" id="Pic4">
+        <img src="img/Pic5.jpg" id="Pic5">
+        <img src="img/Pic6.jpg" id="Pic6">
+        <img src="img/Pic7.jpg" id="Pic7">
+        <img src="img/Pic8.jpg" id="Pic8">
+        <img src="img/Pic9.jpg" id="Pic9">
+        <img src="img/Pic10.jpg" id="Pic10">
+        <img src="img/Pic11.jpg" id="Pic11">
+        <img src="img/Pic12.jpg" id="Pic12">
+        <img src="img/Pic13.jpg" id="Pic13">
+        <img src="img/Pic14.jpg" id="Pic14">
+        <img src="img/Pic15.jpg" id="Pic15">
+        <img src="img/Pic16.jpg" id="Pic16">
+        <img src="img/Pic17.jpg" id="Pic17">
+        <img src="img/Pic18.jpg" id="Pic18">
+        <img src="img/Pic19.jpg" id="Pic19">
+        <img src="img/Pic20.jpg" id="Pic20">
+        <img src="img/Pic21.jpg" id="Pic21">
+
+        <!-- Pinehills -->
+        <img src="img/pinehill (1).jpg" id="pinehill1">
+        <img src="img/pinehill (2).jpg" id="pinehill2">
+        <img src="img/pinehill (3).jpg" id="pinehill3">
+        <img src="img/pinehill (4).jpg" id="pinehill4">
+        <img src="img/pinehill (5).jpg" id="pinehill5">
+        <img src="img/pinehill (6).jpg" id="pinehill6">
+        <img src="img/pinehill (7).jpg" id="pinehill7">
+        <img src="img/pinehill (8).jpg" id="pinehill8">
+        <img src="img/pinehill (9).jpg" id="pinehill9">
+        <img src="img/pinehill (10).jpg" id="pinehill10">
+        <img src="img/pinehill (11).jpg" id="pinehill11">
+        <img src="img/pinehill (12).jpg" id="pinehill12">
+        <img src="img/pinehill (13).jpg" id="pinehill13">
+        <img src="img/pinehill (14).jpg" id="pinehill14">
+        <img src="img/pinehill (15).jpg" id="pinehill15">
+        <img src="img/pinehill (16).jpg" id="pinehill16">
+        <img src="img/pinehill (17).jpg" id="pinehill17">
+        <img src="img/pinehill (18).jpg" id="pinehill18">
+        <img src="img/pinehill (19).jpg" id="pinehill19">
+        <img src="img/pinehill (20).jpg" id="pinehill20">
+        <img src="img/pinehill (21).jpg" id="pinehill21">
+      </a-assets>
+
+      <!-- Main Sky -->
+      <a-sky id="theSky"
+             auto-sky-changer="changeInterval:2000;fadeDuration:400;pineDistance:4.0;spread:5;driftRange:5;driftSpeed:0.00006">
+      </a-sky>
+
+      <!-- Camera for mobile Cardboard -->
+      <a-entity camera
+                position="0 1.65 0"
+                look-controls="enabled:true; touchEnabled:false; pointerLockEnabled:false"
+                wasd-controls-enabled="false">
+        <a-cursor></a-cursor>
+      </a-entity>
+    </a-scene>
+  </body>
+</html>
+
